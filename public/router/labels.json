@@ -1,0 +1,15 @@
+{
+  "tools": [
+    "chat",
+    "device_info",
+    "hacker_news",
+    "link_reader",
+    "math",
+    "reminder",
+    "tv_show",
+    "weather",
+    "wiki_search",
+    "world_news"
+  ],
+  "backbone": "sentence-transformers/all-MiniLM-L6-v2"
+}

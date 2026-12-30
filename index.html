@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content" />
+  <meta name="theme-color" content="#12161f" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <title>Pocket 0mod</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="avatar">·</div>
+      <div class="brand-title-row">
+        <h1 id="brandTitle">Pocket 0mod</h1>
+        <span id="status" class="status-dot" title="Idle" aria-label="Status"></span>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="loadBtn" class="primary" style="display:none;">Try again</button>
+      <button id="themeBtn" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
+      <button id="drawerBtn" class="icon-btn" title="Settings" aria-label="Menu">⋯</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <main>
+      <div id="messages"></div>
+      <div id="activityStrip" aria-live="polite">
+        <button id="activityHead" type="button" aria-expanded="false">
+          <span class="act-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span id="activityText" class="act-text"></span>
+          <span id="activityChevron" class="act-chevron" aria-hidden="true">›</span>
+        </button>
+        <div id="activityLog"></div>
+      </div>
+      <form id="composer">
+        <input id="promptInput" type="text" placeholder="Text something..." autocomplete="off" />
+        <button id="sendBtn" class="primary" type="submit" disabled>Send</button>
+      </form>
+    </main>
+
+    <div id="drawerBackdrop"></div>
+    <aside id="sidebar">
+      <div class="row" style="justify-content:space-between;align-items:center;">
+        <h2 style="margin:0;">Settings &amp; Memory</h2>
+      </div>
+      <section>
+        <h2>Model</h2>
+        <select id="modelSelect" title="Model" style="width:100%;max-width:none;"></select>
+        <label id="thinkingRow" class="toggle" style="margin-top:8px;display:none;">
+          <input id="thinkingToggle" type="checkbox" /> Thinking mode (slower, shows reasoning)
+        </label>
+        <label class="toggle" style="margin-top:2px;">
+          <input id="routerToggle" type="checkbox" checked /> Smart intent router (MiniLM WASM)
+        </label>
+        <span id="routerStatus" class="badge" style="margin-top:2px;">Idle until loaded</span>
+      </section>
+
+      <section>
+        <h2>Tools</h2>
+        <div id="toolsList" class="mem-list"></div>
+      </section>
+
+      <section>
+        <h2>Persona</h2>
+        <textarea id="personaInput"></textarea>
+        <div class="row" style="margin-top:8px;">
+          <button id="savePersonaBtn" style="flex:1;">Save Persona</button>
+          <button id="reflectNowBtn" style="flex:1;">Journal Now</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Memory (<span id="memCount">0</span>)</h2>
+        <div class="row" style="margin-bottom:8px;">
+          <input id="newMemInput" type="text" placeholder="Add a fact to remember..." />
+          <button id="addMemBtn">Add</button>
+        </div>
+        <div id="memList" class="mem-list"></div>
+      </section>
+
+      <section>
+        <h2>Location &amp; Reminders</h2>
+        <div class="row">
+          <input id="cityInput" type="text" placeholder="Default city (or GPS)" />
+          <button id="saveCityBtn">Save</button>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <button id="gpsBtn" style="flex:1;">Use GPS</button>
+          <button id="notifBtn" style="flex:1;">Notifications</button>
+        </div>
+        <div id="reminderList" class="mem-list" style="margin-top:8px;"></div>
+      </section>
+
+      <section>
+        <h2>Advanced &amp; Data</h2>
+        <input id="reflexUrlInput" type="text" placeholder="Optional custom router URL" style="width:100%;" />
+        <div class="row" style="margin-top:8px;">
+          <button id="saveReflexBtn" style="flex:1;">Save URL</button>
+          <button id="abEvalBtn" style="flex:1;">Run A/B Eval</button>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <button id="exportBtn" style="flex:1;">Export JSON</button>
+          <button id="importBtn" style="flex:1;">Import JSON</button>
+          <input id="importFile" type="file" accept="application/json" style="display:none;" />
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <button id="clearChatBtn" style="flex:1;">Clear Chat</button>
+          <button id="clearMemBtn" style="flex:1;">Clear Memory</button>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <button id="resetAllBtn" style="flex:1;color:var(--err);">Reset Everything</button>
+        </div>
+        <p class="badge" style="margin:8px 0 0;">
+          100% on-device storage &amp; weights. Swappable <code>PocketAdapter</code> runtime.
+        </p>
+      </section>
+    </aside>
+  </div>
+
+  <script>
+    window.addEventListener("error", (e) => {
+      const s = document.getElementById("status");
+      if (s && s.textContent === "Offline until loaded") {
+        s.className = "badge err";
+        s.textContent = "Boot err: " + (e.message || "script failed");
+      }
+    });
+    window.addEventListener("unhandledrejection", (e) => {
+      const s = document.getElementById("status");
+      if (s && s.textContent === "Offline until loaded") {
+        s.className = "badge err";
+        s.textContent = "Boot err: " + (e.reason?.message || String(e.reason || "rejected"));
+      }
+    });
+  </script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
