@@ -2,7 +2,7 @@
 
 **Effective date:** December 30, 2026
 
-Pocket 0mod is a zero-backend, static web app hosted on GitHub Pages. There are no accounts, no analytics, no ad trackers, and no Pocket 0mod server receiving your data.
+Pocket 0mod is a zero-backend, static web app. Self-hosting this repository includes no accounts, no analytics, no ad trackers, and no server receiving your data. *(The optional hosted demo at `https://pocket.0mod.com` injects anonymous first-party pageview and UI-click analytics at the edge — chat messages, prompts, and on-device memories are never collected.)*
 
 ## What Stays on Your Device
 - Chat history, saved memories, persona/system prompt, reminders, preferences, and cached model weights are stored locally in your browser (IndexedDB with `localStorage` fallback and Cache Storage).

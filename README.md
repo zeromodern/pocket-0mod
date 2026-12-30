@@ -1,6 +1,6 @@
 # Pocket 0mod
 
-[![Live Demo](https://img.shields.io/badge/demo-GitHub%20Pages-1a73e8?style=flat-square&logo=github)](https://zeromodern.github.io/pocket-0mod/)
+[![Live Demo](https://img.shields.io/badge/demo-pocket.0mod.com-1a73e8?style=flat-square&logo=cloudflare)](https://pocket.0mod.com/)
 [![Deploy Pages](https://github.com/zeromodern/pocket-0mod/actions/workflows/pages.yml/badge.svg)](https://github.com/zeromodern/pocket-0mod/actions/workflows/pages.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](./LICENSE)
 [![WebGPU](https://img.shields.io/badge/runtime-WebGPU%20%2B%20WASM-7c3aed?style=flat-square)](https://webgpu.io/)
@@ -10,7 +10,7 @@ A **zero-backend, browser-native AI companion PWA** that pairs a small local **W
 
 Everything runs on your device and deploys as a static site via Vite + GitHub Pages. No server, no API keys, no accounts, no telemetry.
 
-**[Try the live demo →](https://zeromodern.github.io/pocket-0mod/)**
+**[Try the live demo →](https://pocket.0mod.com/)** *(hosted demo uses anonymous first-party pageview/UI analytics; self-hosting this repo has zero tracking)*
 
 ---
 
