@@ -3,6 +3,7 @@ import { DEFAULT_PERSONA, Store, tx, topMemories, topMessages, tokenize, formatW
 import { TOOLS, TOOL_MAP, buildNowBlock, buildToolBlock, getWeatherLine, wikiSearch, safeCalc, resetWeatherCache } from "./tools.js";
 import { MODELS, MODEL_MAP, neuralRouter, webllmAdapter } from "./router.js";
 import { runBrowserAB, formatABReport } from "./eval_browser.js";
+import { buildToolCards } from "./file_tools.js";
 
 // -----------------------------------------------------------------------
 // 3d. Mini background distillation (periodic on-device memory journaling)
@@ -1191,6 +1192,45 @@ $("composer").onsubmit = async (e) => {
 window.addEventListener("resize", () => {
   messagesEl.scrollTop = messagesEl.scrollHeight;
 });
+
+// Unified mobile-first file drop & attach -> renders inline offline tool cards
+function handleAttachedFiles(fileList) {
+  if (!fileList?.length) return;
+  $("welcomeCard")?.remove();
+  const cards = buildToolCards(fileList, {
+    onAskAI: (prompt) => {
+      const input = $("promptInput");
+      if (!input) return;
+      input.value = prompt;
+      if (window.PocketAdapter.ready && !sendBtn.disabled) {
+        $("composer")?.requestSubmit();
+      } else {
+        appendBubble("meta", "Model not loaded yet — tap Load/Try again, then Send.");
+      }
+    },
+  });
+  for (const card of cards) {
+    messagesEl.appendChild(card);
+  }
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+if ($("attachBtn") && $("fileInput")) {
+  $("attachBtn").onclick = () => $("fileInput").click();
+  $("fileInput").onchange = (e) => {
+    handleAttachedFiles(e.target.files);
+    e.target.value = "";
+  };
+}
+const mainEl = document.querySelector("main");
+if (mainEl) {
+  mainEl.addEventListener("dragover", (e) => { e.preventDefault(); mainEl.classList.add("drop-active"); });
+  mainEl.addEventListener("dragleave", () => mainEl.classList.remove("drop-active"));
+  mainEl.addEventListener("drop", (e) => {
+    e.preventDefault();
+    mainEl.classList.remove("drop-active");
+    if (e.dataTransfer?.files?.length) handleAttachedFiles(e.dataTransfer.files);
+  });
+}
 
 let abRunning = false;
 const abEvalBtn = $("abEvalBtn");
