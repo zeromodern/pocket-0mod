@@ -1193,10 +1193,15 @@ window.addEventListener("resize", () => {
   messagesEl.scrollTop = messagesEl.scrollHeight;
 });
 
-// Unified mobile-first file drop & attach -> renders inline offline tool cards
+// Unified file drop & attach -> desktop renders in #workbenchCards, mobile renders inline in #messages
+const workbenchEl = $("workbench");
+const workbenchCardsEl = $("workbenchCards");
+const isDesktopWorkbench = () => Boolean(workbenchEl && workbenchCardsEl && window.matchMedia?.("(min-width: 900px)").matches);
+
 function handleAttachedFiles(fileList) {
   if (!fileList?.length) return;
-  $("welcomeCard")?.remove();
+  const targetHost = isDesktopWorkbench() ? workbenchCardsEl : messagesEl;
+  if (!isDesktopWorkbench()) $("welcomeCard")?.remove();
   const cards = buildToolCards(fileList, {
     onAskAI: (prompt) => {
       const input = $("promptInput");
@@ -1210,24 +1215,40 @@ function handleAttachedFiles(fileList) {
     },
   });
   for (const card of cards) {
-    messagesEl.appendChild(card);
+    if (isDesktopWorkbench()) targetHost.prepend(card);
+    else targetHost.appendChild(card);
   }
-  messagesEl.scrollTop = messagesEl.scrollHeight;
+  if (isDesktopWorkbench()) {
+    const names = Array.from(fileList).map((f) => f.name).slice(0, 3).join(", ");
+    appendBubble("meta", `Opened in workbench · ${names}`);
+  } else {
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
 }
 if ($("attachBtn") && $("fileInput")) {
-  $("attachBtn").onclick = () => $("fileInput").click();
+  $("attachBtn").onclick = () => {
+    $("fileInput").setAttribute("accept", ".pdf,.json,.md,.markdown,.txt,.csv,image/*");
+    $("fileInput").click();
+  };
   $("fileInput").onchange = (e) => {
     handleAttachedFiles(e.target.files);
     e.target.value = "";
   };
 }
-const mainEl = document.querySelector("main");
-if (mainEl) {
-  mainEl.addEventListener("dragover", (e) => { e.preventDefault(); mainEl.classList.add("drop-active"); });
-  mainEl.addEventListener("dragleave", () => mainEl.classList.remove("drop-active"));
-  mainEl.addEventListener("drop", (e) => {
+document.querySelectorAll(".wb-tile").forEach((tile) => {
+  tile.addEventListener("click", () => {
+    const fi = $("fileInput");
+    if (!fi) return;
+    fi.setAttribute("accept", tile.dataset.accept || "*/*");
+    fi.click();
+  });
+});
+for (const zone of [document.querySelector("main"), workbenchEl].filter(Boolean)) {
+  zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("drop-active"); });
+  zone.addEventListener("dragleave", () => zone.classList.remove("drop-active"));
+  zone.addEventListener("drop", (e) => {
     e.preventDefault();
-    mainEl.classList.remove("drop-active");
+    zone.classList.remove("drop-active");
     if (e.dataTransfer?.files?.length) handleAttachedFiles(e.dataTransfer.files);
   });
 }
