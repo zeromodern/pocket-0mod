@@ -37,7 +37,9 @@
         <div id="activityLog"></div>
       </div>
       <form id="composer">
-        <input id="promptInput" type="text" placeholder="Text something..." autocomplete="off" />
+        <button id="attachBtn" class="icon-btn" type="button" title="Attach file (PDF, image, JSON, MD)" aria-label="Attach file">＋</button>
+        <input id="fileInput" type="file" multiple accept=".pdf,.json,.md,.markdown,.txt,.csv,image/*" style="display:none;" />
+        <input id="promptInput" type="text" placeholder="Text something or drop a file..." autocomplete="off" />
         <button id="sendBtn" class="primary" type="submit" disabled>Send</button>
       </form>
     </main>
