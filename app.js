@@ -32,10 +32,12 @@ async function maybeReflect(force = false) {
       ? "\nAlready remembered (do NOT repeat these):\n" + existing.slice(-20).map((m) => `- ${m.text}`).join("\n")
       : "";
     const transcript = unreflected
+      .filter((m) => m.role === "user")
       .slice(-16)
-      .map((m) => `${m.role === "user" ? "Them" : "Me"}: ${cleanDisplay(m.content)}`)
+      .map((m) => cleanDisplay(m.content).slice(0, 400))
       .filter((line) => line.length > 5)
       .join("\n");
+    if (!transcript.trim()) return 0;
     const raw = await withGenLock(() =>
       window.PocketAdapter.generate(
         normalizeChatMessages([
@@ -48,7 +50,8 @@ async function maybeReflect(force = false) {
               existingBlock,
           },
           { role: "user", content: transcript },
-        ])
+        ]),
+        { temperature: 0.1, enableThinking: false }
       )
     );
     let added = 0;
@@ -83,7 +86,7 @@ async function maybeReflect(force = false) {
       await refreshMemories();
       appendBubble("meta", `Noted · ${added} saved`);
       // Quiet background curiosity only when Wikipedia skill is explicitly enabled
-      if (navigator.onLine !== false && isToolEnabled("wiki_search") && saved.length) {
+      if (CONFIG.enableAutoExplore && navigator.onLine !== false && isToolEnabled("wiki_search") && saved.length) {
         maybeExplore(saved[0]);
       }
     }
@@ -97,7 +100,7 @@ async function maybeReflect(force = false) {
 
 let exploring = false;
 async function maybeExplore(seedText) {
-  if (exploring || navigator.onLine === false) return;
+  if (CONFIG.enableAutoExplore === false || exploring || navigator.onLine === false) return;
   exploring = true;
   try {
     const query = seedText
@@ -821,6 +824,7 @@ function cleanDisplay(text) {
     .replace(/https?:\/\/[^\s)>"']+/gi, "")
     .replace(/^\s*(?:HN-Results|BBC World|TVMaze|TV shows matching\s+"[^"]+"|Weather\s*[-–:])\s*:?\s*/i, "")
     .trim();
+  if (!out) return "";
   // Only unwrap quotes if the ENTIRE reply is wrapped in one matching pair (preserves interior quotes like "Severance" and "Foo")
   if ((out.startsWith('"') && out.endsWith('"') && out.slice(1, -1).indexOf('"') === -1) ||
       (out.startsWith('“') && out.endsWith('”') && out.slice(1, -1).indexOf('”') === -1)) {
@@ -841,7 +845,8 @@ function normalizeChatMessages(rawMsgs) {
       continue;
     }
     if (!turns.length && m.role === "assistant") {
-      sysParts.push(`Your opening message to the user was: "${String(m.content).slice(0, 200)}"`);
+      // Orphaned leading assistant turn (its user turn was sliced off):
+      // drop it rather than laundering it into a fabricated system quote.
       continue;
     }
     const prev = turns[turns.length - 1];
@@ -882,7 +887,9 @@ $("composer").onsubmit = async (e) => {
   const routed = await window.PocketRouter.route(userText, allMsgs);
   const topicSim = prevUserMsg && neuralRouter.ready ? await neuralRouter.similarity(prevUserMsg.content, userText) : 1;
   // Keep context tight & conversational: never wipe the immediately prior exchange on a short follow-up
-  const topicShifted = prevUserMsg && userText.split(/\s+/).length >= 5 && topicSim < CONFIG.topicShiftThreshold;
+  // Without an embedding pipe (distilled ONNX router) similarity() returns 1
+  // by design, so topic-shift pruning must never fire. Require pipe presence.
+  const topicShifted = Boolean(prevUserMsg) && Boolean(neuralRouter.pipe) && userText.split(/\s+/).length >= 5 && topicSim < CONFIG.topicShiftThreshold;
   const rawHistory = topicShifted
     ? allMsgs.slice(-CONFIG.historyNewTopic)
     : allMsgs.slice(-CONFIG.historyOnTopic);
@@ -1115,39 +1122,6 @@ $("composer").onsubmit = async (e) => {
       );
     }
 
-    // Handle [[NAME: ...]], [[PERSONA: ...]], and [[REMEMBER: fact]] saves
-    const nameMatch = reply.match(/\[\[NAME:\s*([^\]]+)\]\]/i);
-    if (nameMatch) {
-      const newName = nameMatch[1].trim().slice(0, 40);
-      if (newName) {
-        await Store.setName(newName);
-        if ($("brandTitle")) $("brandTitle").textContent = newName;
-        const curPersona = await Store.getPersona();
-        const updated = curPersona.includes("You don't have a name yet")
-          ? curPersona.replace(/You don't have a name yet[^.]*\./i, `Your name is ${newName}.`)
-          : `Your name is ${newName}.\n` + curPersona;
-        await Store.setPersona(updated);
-        personaInput.value = updated;
-        metaNotes.push(`Named: ${newName}`);
-      }
-    }
-    const personaMatch = reply.match(/\[\[PERSONA:\s*([^\]]+)\]\]/i);
-    if (personaMatch) {
-      const newPersona = personaMatch[1].trim();
-      if (newPersona.length >= 20) {
-        await Store.setPersona(newPersona);
-        personaInput.value = newPersona;
-        metaNotes.push("Updated self-prompt");
-      }
-    }
-    const rememberMatches = [...reply.matchAll(/\[\[REMEMBER:\s*([^\]]+)\]\]/gi)];
-    for (const rm of rememberMatches) {
-      const fact = rm[1].trim();
-      if (fact) {
-        await Store.addMemory(fact);
-        metaNotes.push(`Saved: ${fact}`);
-      }
-    }
     const cleaned = cleanDisplay(reply);
     const nowMs = performance.now();
     const totalMs = Math.round(nowMs - genStart);
@@ -1172,7 +1146,7 @@ $("composer").onsubmit = async (e) => {
     renderMetaTag(outBubble, metaStr, shownSources);
     const assistantMsgId = await Store.addMessage("assistant", safeText, metaStr, shownSources, [...activityLines], modelSelect.value, trace);
     if (assistantMsgId != null) outBubble.dataset.msgId = String(assistantMsgId);
-    if (rememberMatches.length || routed.fact) refreshMemories();
+    if (routed.fact) refreshMemories();
     // Run lightweight background reflection immediately when the distilled System 0
     // router flags a likely personal fact (hasFact >= 0.55), or every CONFIG.reflectEvery messages.
     const forceReflect = Boolean(routed.hasFact >= 0.55);

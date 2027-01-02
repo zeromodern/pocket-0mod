@@ -186,13 +186,9 @@ const neuralRouter = {
   async similarity(a, b) {
     if (!a || !b) return 1;
     if (!this.ready || !this.pipe) {
-      // Fast Jaccard fallback when running distilled ONNX mode (no embedding pipe)
-      const wa = new Set(String(a).toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 2));
-      const wb = new Set(String(b).toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 2));
-      if (!wa.size || !wb.size) return 1;
-      let inter = 0;
-      for (const w of wa) if (wb.has(w)) inter++;
-      return inter / Math.max(1, wa.size + wb.size - inter);
+      // No embedding pipe (distilled ONNX mode): never fabricate a topic-shift
+      // signal from word overlap. Returning 1 means "on topic" / no pruning.
+      return 1;
     }
     const [va, vb] = await Promise.all([
       this.pipe(a, { pooling: "mean", normalize: true }),
@@ -270,12 +266,34 @@ window.PocketRouter = {
       }
       if (labels.length) {
         result.source = `neural:${labels.join("+")}`;
+      } else if (decision && decision.intent === "reminder") {
+        // extractReminder() above is authoritative; no usable arg was found,
+        // so there is nothing safe to schedule. Do not fall back to tool
+        // match() heuristics when the neural router answered.
+        result.source = "neural:reminder";
       } else {
-        result.source = decision ? `neural:chat(${decision.chatScore.toFixed(2)})` : "router:offline";
+        result.source = decision ? `neural:chat(${decision.chatScore.toFixed(2)})` : "neural:refused";
       }
-    } else if (!result.calls.length && !result.reminder && !neuralRouter.ready) {
-      result.source = "router:offline";
+    } else if (!result.calls.length && !result.reminder) {
+      // Fallback: regex heuristics when neural router is disabled / not ready
+      // (or returned no picks). Reminder extraction above already covers
+      // reminder intent; do not re-attempt it here.
+      for (const tool of TOOLS) {
+        if (tool.id === "reminder") continue;
+        if (result.calls.some((c) => c.id === tool.id)) continue;
+        const arg = tool.match?.(userText, allMsgs);
+        if (arg !== null && arg !== undefined) {
+          result.calls.push({ id: tool.id, arg });
+          result.source = `local:${tool.id}`;
+          break;
+        }
+      }
+      if (!result.calls.length) result.source = "router:offline";
     }
+    // Neural classify may have selected a reminder pick without a usable arg
+    // via the neural path; extractReminder above is authoritative, so if a
+    // distilled 'reminder' label produced no calls, do not drop it silently:
+    // the reminder branch at the top already populates result.reminder.
 
     // Dedupe calls by tool id
     const seen = new Set();
@@ -305,7 +323,10 @@ const webllmAdapter = {
     const resolvedId = !hasF16 && modelId.includes("q4f16_1")
       ? modelId.replace("q4f16_1", "q4f32_1")
       : modelId;
-    const { CreateMLCEngine } = await import("https://esm.run/@mlc-ai/web-llm");
+    const { CreateMLCEngine } = await import("https://esm.run/@mlc-ai/web-llm@0.2.89");
+    await this.engine?.unload?.().catch(() => {});
+    this.engine = null;
+    this.ready = false;
     let lastErr;
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
@@ -333,14 +354,16 @@ const webllmAdapter = {
     }
     throw lastErr;
   },
-  async generate(messages, { onToken, signal } = {}) {
+  async generate(messages, { onToken, signal, temperature, enableThinking: overrideThinking, maxTokens: overrideMaxTokens } = {}) {
     const supportsThinking = Boolean(MODEL_MAP[this.modelId]?.thinking);
-    const enableThinking = supportsThinking && localStorage.getItem("pocket_thinking") === "1";
+    const enableThinking = overrideThinking !== undefined ? (supportsThinking && Boolean(overrideThinking)) : (supportsThinking && localStorage.getItem("pocket_thinking") === "1");
     const opts = {
       messages,
       stream: true,
-      temperature: CONFIG.temperature,
-      max_tokens: enableThinking ? CONFIG.maxTokensThinking : CONFIG.maxTokens,
+      temperature: temperature ?? CONFIG.temperature,
+      top_p: CONFIG.topP,
+      repetition_penalty: CONFIG.repetitionPenalty,
+      max_tokens: overrideMaxTokens ?? (enableThinking ? CONFIG.maxTokensThinking : CONFIG.maxTokens),
     };
     if (supportsThinking) opts.extra_body = { enable_thinking: enableThinking };
     const chunks = await this.engine.chat.completions.create(opts);
