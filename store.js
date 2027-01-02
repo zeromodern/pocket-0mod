@@ -288,12 +288,22 @@ const Store = {
       enabled_tools: Array.isArray(snap.enabledTools) ? snap.enabledTools : [],
       config: CONFIG,
       persona: await this.getPersona(),
+      custom_characters: await this.getCustomCharacters(),
+      active_character_id: await this.getActiveCharacterId(),
+      day_card_date: await this.getDayCardDate(),
+      day_card_current: await this.getDayCardCurrent(),
+      day_card_last_chat_date: await this.getDayCardLastChatDate(),
       memories: await this.listMemories(),
       messages: await this.listMessages(),
       exported_at: new Date().toISOString(),
     };
   },
   async importAll(data) {
+    if (Array.isArray(data.custom_characters)) await this.setCustomCharacters(data.custom_characters.filter(c => c && typeof c.id === "string" && !["pocket", "radio", "scout"].includes(c.id)));
+    if (typeof data.active_character_id === "string" && data.active_character_id) await this.setActiveCharacterId(data.active_character_id);
+    if (typeof data.day_card_date === "string") await this.setDayCardDate(data.day_card_date);
+    if (typeof data.day_card_current === "string") await this.setDayCardCurrent(data.day_card_current);
+    if (typeof data.day_card_last_chat_date === "string") await this.setDayCardLastChatDate(data.day_card_last_chat_date);
     if (typeof data.persona === "string") await this.setPersona(data.persona);
     if (Array.isArray(data.memories)) {
       await tx("memories", "readwrite", (s) => s.clear());
