@@ -25,7 +25,7 @@ export const CONFIG = {
   temperature: 0.7,
   topP: 0.9,
   repetitionPenalty: 1.1,
-  enableAutoExplore: false,          // Sampling temperature for conversational replies
+  enableAutoExplore: false, // Disabled: no background Wikipedia exploration
   maxTokens: 256,            // Output cap when thinking mode is off (snappy texting length)
   maxTokensThinking: 512,    // Output cap when thinking mode is on (room for <think> + reply)
 

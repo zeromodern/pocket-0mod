@@ -266,25 +266,13 @@ window.PocketRouter = {
       }
       if (labels.length) {
         result.source = `neural:${labels.join("+")}`;
-      } else if (decision && decision.intent !== "chat" && decision.intent === "reminder") {
-        // Distilled 'reminder' label with no extracted arg: do not silently drop.
-        // extractReminder() above is the authoritative local path; if it found
-        // nothing there is nothing safe to schedule. Fall through to regex
-        // fallback below by clearing the neural source marker.
-        result.source = "router:offline";
+      } else if (decision && decision.intent === "reminder") {
+        // extractReminder() above is authoritative; no usable arg was found,
+        // so there is nothing safe to schedule. Do not fall back to tool
+        // match() heuristics when the neural router answered.
+        result.source = "neural:reminder";
       } else {
-        result.source = decision ? `neural:chat(${decision.chatScore.toFixed(2)})` : "router:offline";
-      }
-      if (!result.calls.length && !result.reminder && !labels.length) {
-        for (const tool of TOOLS) {
-          if (tool.id === "reminder") continue;
-          const arg = tool.match?.(userText, allMsgs);
-          if (arg !== null && arg !== undefined) {
-            result.calls.push({ id: tool.id, arg });
-            result.source = `local:${tool.id}`;
-            break;
-          }
-        }
+        result.source = decision ? `neural:chat(${decision.chatScore.toFixed(2)})` : "neural:refused";
       }
     } else if (!result.calls.length && !result.reminder) {
       // Fallback: regex heuristics when neural router is disabled / not ready

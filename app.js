@@ -37,6 +37,7 @@ async function maybeReflect(force = false) {
       .map((m) => cleanDisplay(m.content).slice(0, 400))
       .filter((line) => line.length > 5)
       .join("\n");
+    if (!transcript.trim()) return 0;
     const raw = await withGenLock(() =>
       window.PocketAdapter.generate(
         normalizeChatMessages([
@@ -1145,7 +1146,7 @@ $("composer").onsubmit = async (e) => {
     renderMetaTag(outBubble, metaStr, shownSources);
     const assistantMsgId = await Store.addMessage("assistant", safeText, metaStr, shownSources, [...activityLines], modelSelect.value, trace);
     if (assistantMsgId != null) outBubble.dataset.msgId = String(assistantMsgId);
-    if (rememberMatches.length || routed.fact) refreshMemories();
+    if (routed.fact) refreshMemories();
     // Run lightweight background reflection immediately when the distilled System 0
     // router flags a likely personal fact (hasFact >= 0.55), or every CONFIG.reflectEvery messages.
     const forceReflect = Boolean(routed.hasFact >= 0.55);
