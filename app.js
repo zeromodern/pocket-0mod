@@ -1,6 +1,7 @@
 import { CONFIG } from "./config.js";
 import { DEFAULT_PERSONA, Store, tx, topMemories, topMessages, tokenize, formatWhen } from "./store.js";
-import { TOOLS, TOOL_MAP, buildNowBlock, buildToolBlock, getWeatherLine, wikiSearch, safeCalc, resetWeatherCache } from "./tools.js";
+import { TOOLS, TOOL_MAP, buildNowBlock, buildToolBlock, getWeatherLine, wikiSearch, safeCalc, resetWeatherCache, worldNewsSearch, compactToolNote, sanitizeCtx } from "./tools.js";
+import { PRESET_CHARACTERS, parseCharacterCardFile, matchLoreEntries, buildCharacterPrompt } from "./character.js";
 import { MODELS, MODEL_MAP, neuralRouter, webllmAdapter } from "./router.js";
 import { runBrowserAB, formatABReport } from "./eval_browser.js";
 import { buildToolCards } from "./file_tools.js";
@@ -201,6 +202,116 @@ function getDisabledTools() {
 }
 function isToolEnabled(id) {
   return !getDisabledTools().has(id);
+}
+async function resolveActiveCard() {
+  const id = await Store.getActiveCharacterId();
+  const preset = PRESET_CHARACTERS.find(c => c.id === id);
+  if (preset) return preset;
+  const customs = await Store.getCustomCharacters();
+  return customs.find(c => c.id === id) || PRESET_CHARACTERS[0];
+}
+function todayKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+let dayCardPromise = null;
+async function ensureDayCard() {
+  if (dayCardPromise) return dayCardPromise;
+  dayCardPromise = (async () => {
+    const today = todayKey();
+    const storedDate = await Store.getDayCardDate();
+    if (storedDate === today) return await Store.getDayCardCurrent();
+    // Archive yesterday's card before marking today, when yesterday had a chat.
+    const prior = await Store.getDayCardCurrent();
+    if (storedDate && storedDate !== today && prior && (await Store.getDayCardLastChatDate()) === storedDate) {
+      await Store.addMemory(`Day log ${storedDate}: ${prior.slice(0, 300)}`);
+      await refreshMemories();
+    }
+    const card = `Day: ${new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}`;
+    await Store.setDayCardDate(today);
+    await Store.setDayCardCurrent(card);
+    // Enrich in the background so chat never blocks on slow weather/news fetches.
+    (async () => {
+      try {
+        let enriched = card;
+        if (isToolEnabled("weather")) {
+          try { const w = await getWeatherLine(); if (w) enriched += ` Weather: ${w.slice(0, 160)}`; } catch {}
+        }
+        if (isToolEnabled("world_news")) {
+          try {
+            const hits = await Promise.race([worldNewsSearch(1), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 1500))]);
+            if (hits?.length) enriched += ` Headline: ${sanitizeCtx(hits[0].title.replace(/<[^>]*>/g, "")).slice(0, 200)}`;
+          } catch {}
+        }
+        if (enriched !== card && (await Store.getDayCardDate()) === today) {
+          await Store.setDayCardCurrent(enriched);
+        }
+      } catch {}
+    })();
+    return card;
+  })().finally(() => { dayCardPromise = null; });
+  return dayCardPromise;
+}
+async function syncCharacterSelectionUI() {
+  const sel = $("characterSelect");
+  const del = $("deleteCharacterBtn");
+  const id = await Store.getActiveCharacterId();
+  const card = await resolveActiveCard();
+  if ($("brandTitle")) $("brandTitle").textContent = card?.name || "Pocket 0mod";
+  if (del) del.disabled = !sel || PRESET_CHARACTERS.some(c => c.id === sel.value) || PRESET_CHARACTERS.some(c => c.id === id);
+  return card;
+}
+function renderCharacterSelect() {
+  const sel = $("characterSelect");
+  if (!sel) return;
+  const existing = new Set([...sel.options].map(o => o.value));
+  for (const c of PRESET_CHARACTERS) {
+    if (existing.has(c.id)) continue;
+    const o = document.createElement("option"); o.value = c.id; o.textContent = c.name; sel.appendChild(o);
+  }
+  Store.getCustomCharacters().then(async customs => {
+    for (const c of customs) {
+      if (sel.querySelector(`option[value="${CSS.escape(c.id)}"]`)) continue;
+      const o = document.createElement("option"); o.value = c.id; o.textContent = `${c.name} (imported)`; sel.appendChild(o);
+    }
+    const id = await Store.getActiveCharacterId();
+    if ([...sel.options].some(o => o.value === id)) sel.value = id;
+    await syncCharacterSelectionUI();
+  });
+  sel.onchange = async () => {
+    await Store.setActiveCharacterId(sel.value);
+    await syncCharacterSelectionUI();
+  };
+  const del = $("deleteCharacterBtn");
+  if (del) del.onclick = async () => {
+    if (PRESET_CHARACTERS.some(c => c.id === sel.value)) return;
+    const customs = await Store.getCustomCharacters();
+    const hit = customs.find(c => c.id === sel.value);
+    if (!hit) return;
+    await Store.setCustomCharacters(customs.filter(c => c.id !== sel.value));
+    if ((await Store.getActiveCharacterId()) === sel.value) await Store.setActiveCharacterId("pocket");
+    sel.innerHTML = "";
+    renderCharacterSelect();
+  };
+  const imp = $("importCharacterBtn");
+  if (imp) imp.onclick = () => $("characterImportFile")?.click();
+  const fi = $("characterImportFile");
+  if (fi) fi.onchange = async () => {
+    const f = fi.files?.[0]; fi.value = "";
+    if (!f) return;
+    const card = await parseCharacterCardFile(f);
+    if (!card) { appendBubble("meta", "Could not import that card."); return; }
+    const customs = await Store.getCustomCharacters();
+    const existingIdx = customs.findIndex(c => c.id === card.id);
+    if (existingIdx >= 0 && !confirm(`Overwrite existing character "${card.name}"?`)) return;
+    if (existingIdx >= 0) customs[existingIdx] = card; else customs.push(card);
+    await Store.setCustomCharacters(customs);
+    await Store.setActiveCharacterId(card.id);
+    sel.innerHTML = "";
+    renderCharacterSelect();
+    setDrawerOpen(false);
+  };
+  syncCharacterSelectionUI();
 }
 function renderToolsSettings() {
   const host = $("toolsList");
@@ -473,14 +584,15 @@ async function startApp() {
     setStatusDot("ok", "Ready");
     const existing = await Store.listMessages();
     if (!existing.length) {
-      const persona = await Store.getPersona();
+      const persona = buildCharacterPrompt(await resolveActiveCard(), "you");
+      const dayCard = await ensureDayCard().catch(() => "");
       const capList = TOOLS.filter((t) => isToolEnabled(t.id)).map((t) => (t.title || t.label).toLowerCase()).join(", ");
       setActivity("Writing greeting…");
       let wakeBubble = null;
       const opening = await withGenLock(() =>
         window.PocketAdapter.generate(
           [
-            { role: "system", content: persona },
+            { role: "system", content: persona + (dayCard ? `\n[Day note: ${dayCard}]` : "") },
             {
               role: "user",
               content:
@@ -584,6 +696,8 @@ async function boot() {
     const savedName = await Store.getName();
     if (savedName && $("brandTitle")) $("brandTitle").textContent = savedName;
     personaInput.value = await Store.getPersona();
+    renderCharacterSelect();
+    ensureDayCard().catch(() => {});
     $("cityInput").value = await Store.getCity();
     $("reflexUrlInput").value = await Store.getReflexUrl();
     const savedModel = await tx("meta", "readonly", (s) => s.get("model_id"));
@@ -807,6 +921,7 @@ $("importFile").onchange = async (e) => {
   await Store.importAll(data);
   personaInput.value = await Store.getPersona();
   await refreshMemories();
+  renderCharacterSelect();
   messagesEl.innerHTML = "";
   for (const m of await Store.listMessages()) appendBubble(m.role, m.content, m.meta || "");
   appendBubble("meta", "Backup imported.");
@@ -862,21 +977,45 @@ function normalizeChatMessages(rawMsgs) {
   return out;
 }
 
-$("composer").onsubmit = async (e) => {
-  e.preventDefault();
+let sending = false;
+async function handleSend(userTextRaw, opts = {}) {
+  if (sending) return;
   if (!window.PocketAdapter.ready) return;
-  const input = $("promptInput");
-  const userText = input.value.trim();
+  const userText = (userTextRaw || "").trim();
   if (!userText) return;
-  input.value = "";
+  sending = true;
+  try {
+  await ensureDayCard().catch(() => {});
+  if (opts.regen) {
+    const all = await Store.listMessages();
+    const lastAssistant = [...all].reverse().find((m) => m.role === "assistant");
+    if (lastAssistant?.id != null) {
+      await Store.deleteMessage(lastAssistant.id);
+      document.querySelector(`[data-msg-id="${CSS.escape(String(lastAssistant.id))}"]`)?.remove();
+    }
+    sendBtn.disabled = true;
+    return await handleSendRegen(userText);
+  }
   try { sessionStorage.removeItem("pocket_shared_draft"); } catch {}
   sendBtn.disabled = true;
-
+  await Store.setDayCardLastChatDate(todayKey());
   const userBubble = appendBubble("user", userText);
   const userMsgId = await Store.addMessage("user", userText);
   if (userMsgId != null) userBubble.dataset.msgId = String(userMsgId);
-
-  const persona = await Store.getPersona();
+  return await handleSendInner(userText, userMsgId);
+  } finally {
+    sending = false;
+    sendBtn.disabled = false;
+  }
+}
+async function handleSendRegen(userText) {
+  // Regeneration reuses the existing user turn; no new user message is stored.
+  return handleSendInner(userText, null, true);
+}
+async function handleSendInner(userText, userMsgId, isRegen = false) {
+  const persona = buildCharacterPrompt(await resolveActiveCard(), "you");
+  const dayCard = await ensureDayCard().catch(() => "");
+  const lore = matchLoreEntries(await resolveActiveCard(), userText);
   const allMems = await Store.listMemories();
   const relevant = topMemories(userText, allMems, CONFIG.maxMemoryItems);
   const allMsgs = await Store.listMessages();
@@ -915,7 +1054,7 @@ $("composer").onsubmit = async (e) => {
     : "";
 
   const messages = [
-    { role: "system", content: persona + toolBlock + nowBlock + memBlock + recallBlock },
+    { role: "system", content: persona + (dayCard ? `\n[Day note: ${dayCard}]` : "") + (lore ? `\n${lore}` : "") + toolBlock + nowBlock + memBlock + recallBlock },
     ...history,
   ];
   const mergeIntoLastUser = (extra) => {
@@ -959,7 +1098,7 @@ $("composer").onsubmit = async (e) => {
     }
   }
 
-  if (routed.reminder) {
+  if (routed.reminder && !isRegen) {
     await Store.addReminder(routed.reminder.text, routed.reminder.dueAt);
     await refreshReminders();
     metaNotes.push(`Reminder (${routed.reminder.label})`);
@@ -1017,12 +1156,13 @@ $("composer").onsubmit = async (e) => {
         if (!val) continue;
         metaNotes.push(val.meta);
         searchSources.push(...val.sources);
-        ctxBlocks.push(val.ctx);
+        const note = compactToolNote(val.ctx);
+        ctxBlocks.push(note ? `[Note: ${note}]` : `[Note: ${String(val.ctx || "").slice(0, 220)}]`);
         setActivity(`Got ${val.meta}`);
       }
       if (ctxBlocks.length) {
         mergeIntoLastUser(
-          ctxBlocks.join("\n\n") +
+          ctxBlocks.join("\n") +
           "\nUse the exact details above to answer directly (name specific titles or numbers when relevant, never echo headings)."
         );
       }
@@ -1160,6 +1300,23 @@ $("composer").onsubmit = async (e) => {
     setActivity(summary, { log: false, busy: false });
     sendBtn.disabled = false;
   }
+  if (bubble && bubble.dataset.msgId) {
+    document.querySelectorAll(".regen-btn").forEach(b => b.remove());
+    const isLatest = [...messagesEl.querySelectorAll("[data-msg-id]")].filter(el => el.classList.contains("assistant") || el.classList.contains("msg assistant")).length === 0 || document.querySelectorAll(".msg.assistant[data-msg-id]").length === 0 || bubble === [...document.querySelectorAll(".msg.assistant")].at(-1);
+    if (isLatest && bubble === [...document.querySelectorAll(".msg.assistant")].at(-1)) {
+      const rb = document.createElement("button");
+      rb.className = "regen-btn";
+      rb.textContent = "↻ Regen";
+      rb.onclick = (e) => { e.stopPropagation(); handleSend(userText, { regen: true }); };
+      bubble.appendChild(rb);
+    }
+  }
+}
+$("composer").onsubmit = async (e) => {
+  e.preventDefault();
+  const t = $("promptInput")?.value || "";
+  if (!window.PocketAdapter.ready || sending) return;
+  if (t.trim()) { $("promptInput").value = ""; handleSend(t); }
 };
 
 // Auto-scroll to latest message when mobile keyboard resizes the layout viewport

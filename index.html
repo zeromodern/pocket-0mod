@@ -67,7 +67,19 @@
       </section>
 
       <section>
-        <h2>Persona</h2>
+        <h2>Character</h2>
+        <div class="row">
+          <select id="characterSelect" style="flex:1;"></select>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <button id="importCharacterBtn" style="flex:1;">Import Card (.png/.json)</button>
+          <button id="deleteCharacterBtn" style="flex:1;">Delete imported</button>
+          <input id="characterImportFile" type="file" accept=".png,.json,application/json,image/png" style="display:none;" />
+        </div>
+      </section>
+
+      <section>
+        <h2>Persona (custom character notes override)</h2>
         <textarea id="personaInput"></textarea>
         <div class="row" style="margin-top:8px;">
           <button id="savePersonaBtn" style="flex:1;">Save Persona</button>

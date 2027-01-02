@@ -245,6 +245,28 @@ const Store = {
   async deleteReminder(id) {
     return tx("reminders", "readwrite", (s) => s.delete(id));
   },
+  async deleteMessage(id) {
+    return tx("messages", "readwrite", (s) => s.delete(id));
+  },
+  async getCustomCharacters() {
+    const v = await tx("meta", "readonly", (s) => s.get("custom_characters"));
+    return Array.isArray(v) ? v : [];
+  },
+  async setCustomCharacters(arr) {
+    return tx("meta", "readwrite", (s) => s.put(Array.isArray(arr) ? arr : [], "custom_characters"));
+  },
+  async getActiveCharacterId() {
+    return (await tx("meta", "readonly", (s) => s.get("active_character_id"))) || "pocket";
+  },
+  async setActiveCharacterId(id) {
+    return tx("meta", "readwrite", (s) => s.put(id, "active_character_id"));
+  },
+  async getDayCardDate() { return (await tx("meta", "readonly", (s) => s.get("day_card_date"))) || ""; },
+  async setDayCardDate(v) { return tx("meta", "readwrite", (s) => s.put(v, "day_card_date")); },
+  async getDayCardCurrent() { return (await tx("meta", "readonly", (s) => s.get("day_card_current"))) || ""; },
+  async setDayCardCurrent(v) { return tx("meta", "readwrite", (s) => s.put(v, "day_card_current")); },
+  async getDayCardLastChatDate() { return (await tx("meta", "readonly", (s) => s.get("day_card_last_chat_date"))) || ""; },
+  async setDayCardLastChatDate(v) { return tx("meta", "readwrite", (s) => s.put(v, "day_card_last_chat_date")); },
   async clearMemories() {
     return tx("memories", "readwrite", (s) => s.clear());
   },
@@ -266,12 +288,22 @@ const Store = {
       enabled_tools: Array.isArray(snap.enabledTools) ? snap.enabledTools : [],
       config: CONFIG,
       persona: await this.getPersona(),
+      custom_characters: await this.getCustomCharacters(),
+      active_character_id: await this.getActiveCharacterId(),
+      day_card_date: await this.getDayCardDate(),
+      day_card_current: await this.getDayCardCurrent(),
+      day_card_last_chat_date: await this.getDayCardLastChatDate(),
       memories: await this.listMemories(),
       messages: await this.listMessages(),
       exported_at: new Date().toISOString(),
     };
   },
   async importAll(data) {
+    if (Array.isArray(data.custom_characters)) await this.setCustomCharacters(data.custom_characters.filter(c => c && typeof c.id === "string" && !["pocket", "radio", "scout"].includes(c.id)));
+    if (typeof data.active_character_id === "string" && data.active_character_id) await this.setActiveCharacterId(data.active_character_id);
+    if (typeof data.day_card_date === "string") await this.setDayCardDate(data.day_card_date);
+    if (typeof data.day_card_current === "string") await this.setDayCardCurrent(data.day_card_current);
+    if (typeof data.day_card_last_chat_date === "string") await this.setDayCardLastChatDate(data.day_card_last_chat_date);
     if (typeof data.persona === "string") await this.setPersona(data.persona);
     if (Array.isArray(data.memories)) {
       await tx("memories", "readwrite", (s) => s.clear());

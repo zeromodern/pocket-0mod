@@ -83,7 +83,7 @@ async function worldNewsSearch(limit = 4) {
   const feed = "https://feeds.bbci.co.uk/news/world/rss.xml";
   const data = await fetchJson(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(feed)}`);
   return (data?.items || []).slice(0, limit).map((item) => ({
-    title: item.title || "Headline",
+    title: sanitizeCtx(item.title || "Headline"),
     snippet: sanitizeCtx(`${item.title || ""} — ${(item.description || "").replace(/<[^>]+>/g, "").slice(0, 140)}`),
     url: item.link || "https://www.bbc.com/news/world",
   }));
@@ -645,4 +645,24 @@ function buildToolBlock(isEnabledFn, modelName = "") {
   return "\n\n" + lines.join("\n");
 }
 
-export { TOOLS, TOOL_MAP, buildNowBlock, buildToolBlock, getWeatherLine, weatherLookup, wikiSearch, safeCalc, extractDurableFact, extractReminder, resetWeatherCache };
+function compactToolNote(ctx) {
+  const raw = String(ctx || "");
+  if (/^Exact math result for/i.test(raw) || /^Current device status:/i.test(raw)) {
+    return sanitizeCtx(raw).slice(0, 600);
+  }
+  if (/^Excerpt from /i.test(raw)) {
+    const body = raw.replace(/^Excerpt from [^\n]*\n?/i, "").trim();
+    return sanitizeCtx(body).slice(0, 600);
+  }
+  if (/^(Lookup results|Top Hacker News|Latest BBC World|TV shows matching)/i.test(raw)) {
+    const items = raw.split("\n").map(s => s.trim()).filter(s => /^[-•*]\s+/.test(s)).slice(0, 3);
+    if (items.length) return items.join("\n").slice(0, 420);
+  }
+  if (/^Live weather forecast/i.test(raw)) {
+    const body = raw.replace(/^Live weather forecast:?\s*/i, "").trim();
+    return sanitizeCtx(body).slice(0, 420);
+  }
+  const line = sanitizeCtx(raw).split("\n").map(s => s.trim()).find(Boolean) || "";
+  return line.slice(0, 220);
+}
+export { TOOLS, TOOL_MAP, buildNowBlock, buildToolBlock, getWeatherLine, weatherLookup, wikiSearch, safeCalc, extractDurableFact, extractReminder, resetWeatherCache, worldNewsSearch, compactToolNote, sanitizeCtx };
