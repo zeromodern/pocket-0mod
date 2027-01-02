@@ -26,6 +26,33 @@
   </header>
 
   <div class="layout">
+    <section id="workbench" aria-label="Offline Tools Workbench">
+      <div class="wb-head">
+        <div>
+          <h2>Offline Workbench</h2>
+          <p class="badge">Drop or pick files — processed locally in your browser. Pocket 0mod sits on the right to summarize, explain, or remember.</p>
+        </div>
+      </div>
+      <div class="wb-tiles">
+        <button type="button" class="wb-tile" data-accept=".pdf">
+          <span class="wb-tile-title">PDF Merge &amp; Reader</span>
+          <span class="wb-tile-sub">Combine PDFs or extract text for AI Q&amp;A</span>
+        </button>
+        <button type="button" class="wb-tile" data-accept="image/*">
+          <span class="wb-tile-title">Image Converter</span>
+          <span class="wb-tile-sub">Convert to WebP / JPEG / PNG or ZIP batches</span>
+        </button>
+        <button type="button" class="wb-tile" data-accept=".json">
+          <span class="wb-tile-title">JSON → CSV</span>
+          <span class="wb-tile-sub">Flatten nested JSON and export clean CSV</span>
+        </button>
+        <button type="button" class="wb-tile" data-accept=".md,.markdown,.txt,.csv">
+          <span class="wb-tile-title">Doc &amp; Markdown</span>
+          <span class="wb-tile-sub">Export HTML or summarize docs locally</span>
+        </button>
+      </div>
+      <div id="workbenchCards" class="wb-cards"></div>
+    </section>
     <main>
       <div id="messages"></div>
       <div id="activityStrip" aria-live="polite">
