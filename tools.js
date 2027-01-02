@@ -645,4 +645,10 @@ function buildToolBlock(isEnabledFn, modelName = "") {
   return "\n\n" + lines.join("\n");
 }
 
-export { TOOLS, TOOL_MAP, buildNowBlock, buildToolBlock, getWeatherLine, weatherLookup, wikiSearch, safeCalc, extractDurableFact, extractReminder, resetWeatherCache };
+function compactToolNote(ctx) {
+  const t = sanitizeCtx(String(ctx || "").replace(/^\s*(Live weather forecast|Lookup results|Top Hacker News|Latest BBC World|TV shows matching|Excerpt from|Current device status|Exact math result for).*/i, ""));
+  // First substantive line only, truncated.
+  const line = t.split("\n").map(s => s.trim()).find(Boolean) || "";
+  return line.slice(0, 220);
+}
+export { TOOLS, TOOL_MAP, buildNowBlock, buildToolBlock, getWeatherLine, weatherLookup, wikiSearch, safeCalc, extractDurableFact, extractReminder, resetWeatherCache, worldNewsSearch, compactToolNote };

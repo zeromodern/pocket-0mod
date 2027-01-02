@@ -1,6 +1,7 @@
 import { CONFIG } from "./config.js";
 import { DEFAULT_PERSONA, Store, tx, topMemories, topMessages, tokenize, formatWhen } from "./store.js";
-import { TOOLS, TOOL_MAP, buildNowBlock, buildToolBlock, getWeatherLine, wikiSearch, safeCalc, resetWeatherCache } from "./tools.js";
+import { TOOLS, TOOL_MAP, buildNowBlock, buildToolBlock, getWeatherLine, wikiSearch, safeCalc, resetWeatherCache, worldNewsSearch, compactToolNote } from "./tools.js";
+import { PRESET_CHARACTERS, parseCharacterCardFile, matchLoreEntries, buildCharacterPrompt } from "./character.js";
 import { MODELS, MODEL_MAP, neuralRouter, webllmAdapter } from "./router.js";
 import { runBrowserAB, formatABReport } from "./eval_browser.js";
 import { buildToolCards } from "./file_tools.js";
@@ -201,6 +202,78 @@ function getDisabledTools() {
 }
 function isToolEnabled(id) {
   return !getDisabledTools().has(id);
+}
+async function resolveActiveCard() {
+  const id = await Store.getActiveCharacterId();
+  const preset = PRESET_CHARACTERS.find(c => c.id === id);
+  if (preset) return preset;
+  const customs = await Store.getCustomCharacters();
+  return customs.find(c => c.id === id) || PRESET_CHARACTERS[0];
+}
+function todayKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+async function ensureDayCard() {
+  const today = todayKey();
+  const storedDate = await Store.getDayCardDate();
+  if (storedDate === today) return await Store.getDayCardCurrent();
+  const prior = await Store.getDayCardCurrent();
+  if (storedDate && storedDate !== today && prior && (await Store.getDayCardLastChatDate()) === storedDate) {
+    await Store.addMemory(`Day log ${storedDate}: ${prior.slice(0, 300)}`);
+  }
+  let card = `Day: ${new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}. Time: ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  if (isToolEnabled("weather")) {
+    try { const w = await getWeatherLine(); if (w) card += ` Weather: ${w.slice(0, 160)}`; } catch {}
+  }
+  if (isToolEnabled("world_news")) {
+    try {
+      const hits = await Promise.race([worldNewsSearch(1), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 1500))]);
+      if (hits?.length) card += ` Headline: ${hits[0].title}`;
+    } catch {}
+  }
+  await Store.setDayCardDate(today);
+  await Store.setDayCardCurrent(card);
+  return card;
+}
+function renderCharacterSelect() {
+  const sel = $("characterSelect");
+  if (!sel) return;
+  sel.innerHTML = "";
+  for (const c of PRESET_CHARACTERS) {
+    const o = document.createElement("option"); o.value = c.id; o.textContent = c.name; sel.appendChild(o);
+  }
+  Store.getCustomCharacters().then(customs => {
+    for (const c of customs) {
+      const o = document.createElement("option"); o.value = c.id; o.textContent = `${c.name} (imported)`; sel.appendChild(o);
+    }
+    Store.getActiveCharacterId().then(id => { if ([...sel.options].some(o => o.value === id)) sel.value = id; });
+  });
+  sel.onchange = async () => { await Store.setActiveCharacterId(sel.value); };
+  const del = $("deleteCharacterBtn");
+  if (del) del.onclick = async () => {
+    const customs = await Store.getCustomCharacters();
+    const hit = customs.find(c => c.id === sel.value);
+    if (!hit) return;
+    await Store.setCustomCharacters(customs.filter(c => c.id !== sel.value));
+    if ((await Store.getActiveCharacterId()) === sel.value) await Store.setActiveCharacterId("pocket");
+    renderCharacterSelect();
+  };
+  const imp = $("importCharacterBtn");
+  if (imp) imp.onclick = () => $("characterImportFile")?.click();
+  const fi = $("characterImportFile");
+  if (fi) fi.onchange = async () => {
+    const f = fi.files?.[0]; fi.value = "";
+    if (!f) return;
+    const card = await parseCharacterCardFile(f);
+    if (!card) { appendBubble("meta", "Could not import that card."); return; }
+    const customs = await Store.getCustomCharacters();
+    if (!customs.some(c => c.id === card.id)) customs.push(card);
+    await Store.setCustomCharacters(customs);
+    await Store.setActiveCharacterId(card.id);
+    renderCharacterSelect();
+    setDrawerOpen(false);
+  };
 }
 function renderToolsSettings() {
   const host = $("toolsList");
@@ -473,14 +546,15 @@ async function startApp() {
     setStatusDot("ok", "Ready");
     const existing = await Store.listMessages();
     if (!existing.length) {
-      const persona = await Store.getPersona();
+      const persona = buildCharacterPrompt(await resolveActiveCard(), await Store.getName() || "you");
+      const dayCard = await ensureDayCard().catch(() => "");
       const capList = TOOLS.filter((t) => isToolEnabled(t.id)).map((t) => (t.title || t.label).toLowerCase()).join(", ");
       setActivity("Writing greeting…");
       let wakeBubble = null;
       const opening = await withGenLock(() =>
         window.PocketAdapter.generate(
           [
-            { role: "system", content: persona },
+            { role: "system", content: persona + (dayCard ? `\n[Day note: ${dayCard}]` : "") },
             {
               role: "user",
               content:
@@ -584,6 +658,8 @@ async function boot() {
     const savedName = await Store.getName();
     if (savedName && $("brandTitle")) $("brandTitle").textContent = savedName;
     personaInput.value = await Store.getPersona();
+    renderCharacterSelect();
+    ensureDayCard().catch(() => {});
     $("cityInput").value = await Store.getCity();
     $("reflexUrlInput").value = await Store.getReflexUrl();
     const savedModel = await tx("meta", "readonly", (s) => s.get("model_id"));
@@ -862,21 +938,36 @@ function normalizeChatMessages(rawMsgs) {
   return out;
 }
 
-$("composer").onsubmit = async (e) => {
-  e.preventDefault();
+async function handleSend(userTextRaw, opts = {}) {
   if (!window.PocketAdapter.ready) return;
-  const input = $("promptInput");
-  const userText = input.value.trim();
+  const userText = (userTextRaw || "").trim();
   if (!userText) return;
-  input.value = "";
+  if (opts.regen) {
+    const all = await Store.listMessages();
+    const lastAssistant = [...all].reverse().find((m) => m.role === "assistant");
+    if (lastAssistant?.id != null) {
+      await Store.deleteMessage(lastAssistant.id);
+      document.querySelector(`[data-msg-id="${CSS.escape(String(lastAssistant.id))}"]`)?.remove();
+    }
+    sendBtn.disabled = true;
+    return handleSendRegen(userText);
+  }
   try { sessionStorage.removeItem("pocket_shared_draft"); } catch {}
   sendBtn.disabled = true;
-
+  await Store.setDayCardLastChatDate(todayKey());
   const userBubble = appendBubble("user", userText);
   const userMsgId = await Store.addMessage("user", userText);
   if (userMsgId != null) userBubble.dataset.msgId = String(userMsgId);
-
-  const persona = await Store.getPersona();
+  return handleSendInner(userText, userMsgId);
+}
+async function handleSendRegen(userText) {
+  // Regeneration reuses the existing user turn; no new user message is stored.
+  return handleSendInner(userText, null, true);
+}
+async function handleSendInner(userText, userMsgId, isRegen = false) {
+  const persona = buildCharacterPrompt(await resolveActiveCard(), await Store.getName() || "you");
+  const dayCard = await ensureDayCard().catch(() => "");
+  const lore = matchLoreEntries(await resolveActiveCard(), userText);
   const allMems = await Store.listMemories();
   const relevant = topMemories(userText, allMems, CONFIG.maxMemoryItems);
   const allMsgs = await Store.listMessages();
@@ -915,7 +1006,7 @@ $("composer").onsubmit = async (e) => {
     : "";
 
   const messages = [
-    { role: "system", content: persona + toolBlock + nowBlock + memBlock + recallBlock },
+    { role: "system", content: persona + (dayCard ? `\n[Day note: ${dayCard}]` : "") + (lore ? `\n${lore}` : "") + toolBlock + nowBlock + memBlock + recallBlock },
     ...history,
   ];
   const mergeIntoLastUser = (extra) => {
@@ -1017,12 +1108,13 @@ $("composer").onsubmit = async (e) => {
         if (!val) continue;
         metaNotes.push(val.meta);
         searchSources.push(...val.sources);
-        ctxBlocks.push(val.ctx);
+        const note = compactToolNote(val.ctx);
+        ctxBlocks.push(note ? `[Note: ${note}]` : `[Note: ${String(val.ctx || "").slice(0, 220)}]`);
         setActivity(`Got ${val.meta}`);
       }
       if (ctxBlocks.length) {
         mergeIntoLastUser(
-          ctxBlocks.join("\n\n") +
+          ctxBlocks.join("\n") +
           "\nUse the exact details above to answer directly (name specific titles or numbers when relevant, never echo headings)."
         );
       }
@@ -1160,6 +1252,18 @@ $("composer").onsubmit = async (e) => {
     setActivity(summary, { log: false, busy: false });
     sendBtn.disabled = false;
   }
+  if (bubble) {
+    const rb = document.createElement("button");
+    rb.className = "regen-btn";
+    rb.textContent = "↻ Regen";
+    rb.onclick = () => { handleSend(userText, { regen: true }); };
+    bubble.appendChild(rb);
+  }
+}
+$("composer").onsubmit = async (e) => {
+  e.preventDefault();
+  const t = $("promptInput")?.value || "";
+  if (t.trim()) { $("promptInput").value = ""; handleSend(t); }
 };
 
 // Auto-scroll to latest message when mobile keyboard resizes the layout viewport

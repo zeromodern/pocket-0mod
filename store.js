@@ -245,6 +245,28 @@ const Store = {
   async deleteReminder(id) {
     return tx("reminders", "readwrite", (s) => s.delete(id));
   },
+  async deleteMessage(id) {
+    return tx("messages", "readwrite", (s) => s.delete(id));
+  },
+  async getCustomCharacters() {
+    const v = await tx("meta", "readonly", (s) => s.get("custom_characters"));
+    return Array.isArray(v) ? v : [];
+  },
+  async setCustomCharacters(arr) {
+    return tx("meta", "readwrite", (s) => s.put(Array.isArray(arr) ? arr : [], "custom_characters"));
+  },
+  async getActiveCharacterId() {
+    return (await tx("meta", "readonly", (s) => s.get("active_character_id"))) || "pocket";
+  },
+  async setActiveCharacterId(id) {
+    return tx("meta", "readwrite", (s) => s.put(id, "active_character_id"));
+  },
+  async getDayCardDate() { return (await tx("meta", "readonly", (s) => s.get("day_card_date"))) || ""; },
+  async setDayCardDate(v) { return tx("meta", "readwrite", (s) => s.put(v, "day_card_date")); },
+  async getDayCardCurrent() { return (await tx("meta", "readonly", (s) => s.get("day_card_current"))) || ""; },
+  async setDayCardCurrent(v) { return tx("meta", "readwrite", (s) => s.put(v, "day_card_current")); },
+  async getDayCardLastChatDate() { return (await tx("meta", "readonly", (s) => s.get("day_card_last_chat_date"))) || ""; },
+  async setDayCardLastChatDate(v) { return tx("meta", "readwrite", (s) => s.put(v, "day_card_last_chat_date")); },
   async clearMemories() {
     return tx("memories", "readwrite", (s) => s.clear());
   },
