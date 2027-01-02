@@ -191,6 +191,6 @@ export function buildCharacterPrompt(card, userName = "you") {
   const body = `You are ${name}, talking with ${user}. ${persona}`.slice(0, 700);
   let prompt = body;
   if (scenario) prompt += ` Setting: ${scenario}.`;
-  prompt += ` [Day note: ...] and [Note: ...] are real-world facts happening now — react to them naturally, don't recite them. Never contradict numbers, math results, or forecasts in [Note:] or [Day note:]. Plain prose; no emoji spam; never say "Let me know if you need anything else."`;
+  prompt += ` [Day note: ...] and [Note: ...] are real-world facts happening now — react to them naturally, don't recite them. Never contradict numbers, math results, or forecasts in [Note:] or [Day note:]. Plain prose; no emoji spam. End naturally; no help-desk sign-offs.`;
   return prompt;
 }

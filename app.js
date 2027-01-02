@@ -1,6 +1,6 @@
 import { CONFIG } from "./config.js";
 import { DEFAULT_PERSONA, Store, tx, topMemories, topMessages, tokenize, formatWhen } from "./store.js";
-import { TOOLS, TOOL_MAP, buildNowBlock, buildToolBlock, getWeatherLine, wikiSearch, safeCalc, resetWeatherCache, worldNewsSearch, compactToolNote } from "./tools.js";
+import { TOOLS, TOOL_MAP, buildNowBlock, buildToolBlock, getWeatherLine, wikiSearch, safeCalc, resetWeatherCache, worldNewsSearch, compactToolNote, sanitizeCtx } from "./tools.js";
 import { PRESET_CHARACTERS, parseCharacterCardFile, matchLoreEntries, buildCharacterPrompt } from "./character.js";
 import { MODELS, MODEL_MAP, neuralRouter, webllmAdapter } from "./router.js";
 import { runBrowserAB, formatABReport } from "./eval_browser.js";
@@ -240,7 +240,7 @@ async function ensureDayCard() {
         if (isToolEnabled("world_news")) {
           try {
             const hits = await Promise.race([worldNewsSearch(1), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 1500))]);
-            if (hits?.length) enriched += ` Headline: ${hits[0].title.replace(/<[^>]*>/g, "").slice(0, 200)}`;
+            if (hits?.length) enriched += ` Headline: ${sanitizeCtx(hits[0].title.replace(/<[^>]*>/g, "")).slice(0, 200)}`;
           } catch {}
         }
         if (enriched !== card && (await Store.getDayCardDate()) === today) {
@@ -274,9 +274,9 @@ function renderCharacterSelect() {
       if (sel.querySelector(`option[value="${CSS.escape(c.id)}"]`)) continue;
       const o = document.createElement("option"); o.value = c.id; o.textContent = `${c.name} (imported)`; sel.appendChild(o);
     }
-    await syncCharacterSelectionUI();
     const id = await Store.getActiveCharacterId();
     if ([...sel.options].some(o => o.value === id)) sel.value = id;
+    await syncCharacterSelectionUI();
   });
   sel.onchange = async () => {
     await Store.setActiveCharacterId(sel.value);
@@ -921,6 +921,7 @@ $("importFile").onchange = async (e) => {
   await Store.importAll(data);
   personaInput.value = await Store.getPersona();
   await refreshMemories();
+  renderCharacterSelect();
   messagesEl.innerHTML = "";
   for (const m of await Store.listMessages()) appendBubble(m.role, m.content, m.meta || "");
   appendBubble("meta", "Backup imported.");
@@ -1314,7 +1315,8 @@ async function handleSendInner(userText, userMsgId, isRegen = false) {
 $("composer").onsubmit = async (e) => {
   e.preventDefault();
   const t = $("promptInput")?.value || "";
-  if (t.trim() && window.PocketAdapter.ready) { $("promptInput").value = ""; handleSend(t); }
+  if (!window.PocketAdapter.ready || sending) return;
+  if (t.trim()) { $("promptInput").value = ""; handleSend(t); }
 };
 
 // Auto-scroll to latest message when mobile keyboard resizes the layout viewport

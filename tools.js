@@ -83,7 +83,7 @@ async function worldNewsSearch(limit = 4) {
   const feed = "https://feeds.bbci.co.uk/news/world/rss.xml";
   const data = await fetchJson(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(feed)}`);
   return (data?.items || []).slice(0, limit).map((item) => ({
-    title: item.title || "Headline",
+    title: sanitizeCtx(item.title || "Headline"),
     snippet: sanitizeCtx(`${item.title || ""} — ${(item.description || "").replace(/<[^>]+>/g, "").slice(0, 140)}`),
     url: item.link || "https://www.bbc.com/news/world",
   }));
@@ -665,4 +665,4 @@ function compactToolNote(ctx) {
   const line = sanitizeCtx(raw).split("\n").map(s => s.trim()).find(Boolean) || "";
   return line.slice(0, 220);
 }
-export { TOOLS, TOOL_MAP, buildNowBlock, buildToolBlock, getWeatherLine, weatherLookup, wikiSearch, safeCalc, extractDurableFact, extractReminder, resetWeatherCache, worldNewsSearch, compactToolNote };
+export { TOOLS, TOOL_MAP, buildNowBlock, buildToolBlock, getWeatherLine, weatherLookup, wikiSearch, safeCalc, extractDurableFact, extractReminder, resetWeatherCache, worldNewsSearch, compactToolNote, sanitizeCtx };
