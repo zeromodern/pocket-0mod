@@ -9,20 +9,23 @@ export const CONFIG = {
   topicShiftThreshold: 0.28, // Previous-vs-current user message similarity below which older history is pruned
 
   // --- Context window & memory hygiene ---
-  historyOnTopic: 6,         // Max recent messages sent when staying on the same topic
+  historyOnTopic: 8,         // Max recent messages sent when staying on the same topic
   historyNewTopic: 2,        // Max recent messages sent when topic shifted (keeps latest user turn + prior reply)
   maxHistoryReplyChars: 420, // Truncation cap on older assistant replies inside active history
   maxMemoryItems: 5,         // Top BM25 durable memories injected per turn
   maxRecallItems: 3,         // Top BM25 <past-chat> snippet anchors recalled from older turns
-  recallWindowRadius: 1,     // Messages before/after each recall hit to include for multi-turn context
+  recallWindowRadius: 0,     // Messages before/after each recall hit to include for multi-turn context
   maxRecallSnippetChars: 220,// Character cap per recalled <past-chat> snippet
   memoryMergeOverlap: 0.7,   // Token Jaccard overlap at which a new memory updates an existing one instead of duplicating
   maxToolSteps: 2,           // Hard cap on extra bounded [[CALC:]] / [[SEARCH:]] follow-up rounds
-  enableToolTags: true,      // Inject [[CALC:]] / [[SEARCH:]] DSL instructions in Turn 0 system prompt
+  enableToolTags: false,      // Inject [[CALC:]] / [[SEARCH:]] DSL instructions in Turn 0 system prompt
   reflectEvery: 4,           // New messages between automatic background reflection/journaling runs (2 exchanges)
 
   // --- Inference defaults (System 1) ---
-  temperature: 0.7,          // Sampling temperature for conversational replies
+  temperature: 0.7,
+  topP: 0.9,
+  repetitionPenalty: 1.1,
+  enableAutoExplore: false,          // Sampling temperature for conversational replies
   maxTokens: 256,            // Output cap when thinking mode is off (snappy texting length)
   maxTokensThinking: 512,    // Output cap when thinking mode is on (room for <think> + reply)
 

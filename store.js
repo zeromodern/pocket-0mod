@@ -298,7 +298,7 @@ const Store = {
 // -----------------------------------------------------------------------
 // 2. Tiny BM25-style keyword retrieval (zero embeddings, instant)
 // -----------------------------------------------------------------------
-const STOP = new Set(["the","a","an","is","are","was","were","to","of","in","on","for","with","and","or","but","i","you","my","your","me","it","that","this","what","how","about","do","can"]);
+const STOP = new Set(["the","a","an","is","are","was","were","to","of","in","on","for","with","and","or","but","i","you","my","your","me","it","that","this","what","how","about","do","can","have","just","like","good","want","really","think","make","time","know","get","going","very","more","some","when","where","from","they","them","then","there","been","will","would","could","should"]);
 function tokenize(s) {
   return (s || "").toLowerCase().match(/[a-z0-9]{2,}/g)?.filter((t) => !STOP.has(t)) || [];
 }
@@ -342,6 +342,7 @@ function topMessages(query, messages, k = CONFIG.maxRecallItems) {
     let hits = 0;
     for (const t of new Set(toks)) if (qSet.has(t)) hits++;
     if (!hits) continue;
+    if (qTokens.length >= 3 && hits < 2) continue;
     const score = hits / Math.sqrt(toks.length + 2);
     scored.push({ i, hits, score, ts: m.ts || 0 });
   }
